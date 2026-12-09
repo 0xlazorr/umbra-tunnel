@@ -26,25 +26,40 @@ def cmd_keygen(args):
     print("Share this key securely between your client and server.")
 
 
+def _resolve_key(args) -> str:
+    key = args.key or os.environ.get("UMBRA_KEY")
+    if not key:
+        print("[!] Error: pre-shared key must be provided via --key or UMBRA_KEY environment variable.", file=sys.stderr)
+        sys.exit(2)
+    return key
+
+
+async def _run_service(service, label: str) -> None:
+    await service.start()
+    print(f"[*] {label} running. Press Ctrl+C to stop.")
+    stop_event = asyncio.Event()
+    try:
+        await stop_event.wait()
+    except asyncio.CancelledError:
+        pass
+    finally:
+        await service.stop()
+
+
 def cmd_server(args):
     server = UmbraServer(
         bind_host=args.bind,
         bind_port=args.port,
         target_host=args.target_host,
         target_port=args.target_port,
-        pre_shared_key=args.key,
+        pre_shared_key=_resolve_key(args),
         enable_tls_mimic=not args.disable_mimic,
     )
 
-    loop = asyncio.get_event_loop()
     try:
-        loop.run_until_complete(server.start())
-        print("[*] Server running. Press Ctrl+C to stop.")
-        loop.run_forever()
+        asyncio.run(_run_service(server, "Server"))
     except KeyboardInterrupt:
-        print("\n[*] Stopping server...")
-    finally:
-        loop.run_until_complete(server.stop())
+        print("\n[*] Server stopped.")
 
 
 def cmd_client(args):
@@ -53,19 +68,14 @@ def cmd_client(args):
         local_listen_port=args.listen_port,
         server_host=args.server_host,
         server_port=args.server_port,
-        pre_shared_key=args.key,
+        pre_shared_key=_resolve_key(args),
         enable_tls_mimic=not args.disable_mimic,
     )
 
-    loop = asyncio.get_event_loop()
     try:
-        loop.run_until_complete(client.start())
-        print("[*] Client running. Press Ctrl+C to stop.")
-        loop.run_forever()
+        asyncio.run(_run_service(client, "Client"))
     except KeyboardInterrupt:
-        print("\n[*] Stopping client...")
-    finally:
-        loop.run_until_complete(client.stop())
+        print("\n[*] Client stopped.")
 
 
 def cmd_test(args):
@@ -106,7 +116,7 @@ def main():
     sp_server.add_argument("--port", type=int, default=8443, help="Tunnel bind port (default: 8443)")
     sp_server.add_argument("--target-host", default="127.0.0.1", help="Target host to forward to (default: 127.0.0.1)")
     sp_server.add_argument("--target-port", type=int, required=True, help="Target port to forward to")
-    sp_server.add_argument("--key", required=True, help="Pre-shared key")
+    sp_server.add_argument("--key", default=None, help="Pre-shared key (or set UMBRA_KEY env var)")
     sp_server.add_argument("--disable-mimic", action="store_true", help="Disable synthetic TLS record framing")
 
     # Client
@@ -115,7 +125,7 @@ def main():
     sp_client.add_argument("--listen-port", type=int, default=1080, help="Local listen port (default: 1080)")
     sp_client.add_argument("--server-host", required=True, help="Remote Umbra Server address")
     sp_client.add_argument("--server-port", type=int, default=8443, help="Remote Umbra Server port (default: 8443)")
-    sp_client.add_argument("--key", required=True, help="Pre-shared key")
+    sp_client.add_argument("--key", default=None, help="Pre-shared key (or set UMBRA_KEY env var)")
     sp_client.add_argument("--disable-mimic", action="store_true", help="Disable synthetic TLS record framing")
 
     args = parser.parse_args()

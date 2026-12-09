@@ -2,8 +2,10 @@
 Unit tests for Umbra Protocol Framing and Obfuscator.
 """
 
+import struct
 import unittest
-from umbra.protocol import wrap_obfuscated_envelope, unwrap_obfuscated_envelope
+from umbra.crypto import MAX_FRAME_SIZE
+from umbra.protocol import ProtocolError, wrap_obfuscated_envelope, unwrap_obfuscated_envelope
 
 
 class TestUmbraProtocol(unittest.TestCase):
@@ -18,6 +20,17 @@ class TestUmbraProtocol(unittest.TestCase):
 
         self.assertEqual(consumed, len(wrapped))
         self.assertEqual(unwrapped, data)
+
+    def test_invalid_magic_raises_protocol_error(self):
+        buf = bytearray(b"GARBAGE_STREAM_DATA")
+        with self.assertRaises(ProtocolError):
+            unwrap_obfuscated_envelope(buf)
+
+    def test_oversized_raw_frame_raises_protocol_error(self):
+        header = b"UMBR" + struct.pack("!BQI", 3, 0, MAX_FRAME_SIZE + 1)
+        buf = bytearray(header)
+        with self.assertRaises(ProtocolError):
+            unwrap_obfuscated_envelope(buf)
 
 
 if __name__ == "__main__":

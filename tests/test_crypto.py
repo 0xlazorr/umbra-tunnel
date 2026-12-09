@@ -5,6 +5,7 @@ Unit tests for Umbra Cryptographic Engine.
 import os
 import unittest
 from umbra.crypto import (
+    ReplayCache,
     derive_master_key,
     derive_session_key,
     seal_frame,
@@ -46,6 +47,26 @@ class TestUmbraCrypto(unittest.TestCase):
         buf = bytearray(b"SENSITIVE_SECRET_DATA")
         zeroize_buffer(buf)
         self.assertTrue(all(b == 0 for b in buf))
+
+    def test_replay_detection(self):
+        cache = ReplayCache(max_size=16, ttl_secs=60)
+        sealed = seal_frame(self.session_key, 3, b"ONCE_ONLY_PAYLOAD")
+
+        ftype, decrypted, err = open_frame(self.session_key, sealed, replay_cache=cache)
+        self.assertIsNone(err)
+        self.assertEqual(ftype, 3)
+        self.assertEqual(decrypted, b"ONCE_ONLY_PAYLOAD")
+
+        ftype2, decrypted2, err2 = open_frame(self.session_key, sealed, replay_cache=cache)
+        self.assertIsNotNone(err2)
+        self.assertIn("Replayed frame", err2)
+        self.assertIsNone(decrypted2)
+
+    def test_trailing_bytes_rejected(self):
+        sealed = seal_frame(self.session_key, 3, b"CLEAN_PAYLOAD")
+        _, _, err = open_frame(self.session_key, sealed + b"\x00")
+        self.assertIsNotNone(err)
+        self.assertIn("Frame length mismatch", err)
 
 
 if __name__ == "__main__":
